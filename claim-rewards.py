@@ -73,19 +73,17 @@ def click(w, point):
     bounds = w["kCGWindowBounds"]
     x = bounds["X"] + point[0] * bounds["Width"] / WIDTH
     y = bounds["Y"] + point[1] * bounds["Height"] / HEIGHT
-    # Check the window under the target immediately before posting the click.
-    for visible in windows():
-        rect = visible["kCGWindowBounds"]
-        if rect["X"] <= x < rect["X"] + rect["Width"] and rect["Y"] <= y < rect["Y"] + rect["Height"]:
-            if visible["kCGWindowNumber"] != w["kCGWindowNumber"]:
-                sys.exit("Another window covers the reward. Bring iPhone Mirroring forward and rerun.")
-            break
-    else:
-        sys.exit("Mirror window is unavailable.")
+    # AppKit screen coordinates start at the bottom of the primary display.
+    screen_height = q.CGDisplayBounds(q.CGMainDisplayID()).size.height
+    hit = AppKit.NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber_((x, screen_height - y), 0)
+    if hit != w["kCGWindowNumber"]:
+        owner = next((v.get("kCGWindowOwnerName") for v in windows() if v["kCGWindowNumber"] == hit), None)
+        return f"{owner or 'Another window'} covers the reward point"
     for kind in (q.kCGEventLeftMouseDown, q.kCGEventLeftMouseUp):
         event = q.CGEventCreateMouseEvent(None, kind, (x, y), q.kCGMouseButtonLeft)
         q.CGEventPost(q.kCGHIDEventTap, event)
         time.sleep(0.035)
+    return None
 
 
 def main():
@@ -101,12 +99,14 @@ def main():
         if not q.CGPreflightPostEventAccess():
             q.CGRequestPostEventAccess()
             sys.exit("Allow Accessibility for Terminal in System Settings, reopen Terminal, and rerun.")
+        AppKit.NSApplication.sharedApplication()
         active = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(w["kCGWindowOwnerPID"])
         active.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
         time.sleep(0.3)
     counts = Counter()
     misses = 0
     last = None
+    paused = None
     same_screen_since = time.monotonic()
     while sum(counts.values()) < 2000:
         w = mirror()
@@ -123,14 +123,21 @@ def main():
             continue
         misses = 0
         rule, point = control
-        if rule["name"] != last:
-            print(rule["name"], flush=True)
-            last = rule["name"]
-            same_screen_since = time.monotonic()
-        elif time.monotonic() - same_screen_since > 45:
+        if not paused and rule["name"] == last and time.monotonic() - same_screen_since > 45:
             print("The same reward screen persisted for 45 seconds. Reopen it and rerun.")
             break
-        click(w, point)
+        blocker = click(w, point)
+        if blocker:
+            if blocker != paused:
+                print(f"Paused. {blocker}. Uncover iPhone Mirroring to resume automatically.", flush=True)
+            paused = blocker
+            time.sleep(0.5)
+            continue
+        if paused or rule["name"] != last:
+            print(rule["name"], flush=True)
+            same_screen_since = time.monotonic()
+        paused = None
+        last = rule["name"]
         counts[last] += 1
         time.sleep(rule.get("delay", 300) / 1000)
     print("Taps by screen:", dict(counts))

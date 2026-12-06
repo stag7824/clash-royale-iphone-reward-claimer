@@ -24,6 +24,8 @@ python3 -m venv .venv
 
 macOS may request Screen & System Audio Recording and Accessibility for your terminal. Reopen the terminal after changing its permissions. To stop the script, return to the terminal and press Control-C.
 
+If a window covers a reward, the script pauses and reports which app is at the tap location when macOS can identify it. Bring iPhone Mirroring forward or move the covering window aside. The script checks the game screen again and resumes automatically.
+
 ## Reward handling
 
 The profile recognizes the previous-season claim list, free Pass tiers, Lucky Loop and chest reveals. When the game offers gold for an incoming reward that exceeds the inventory cap, the script accepts the conversion. The script stops on an unfamiliar screen and reports tap counts. Multiple taps can be required to reveal one reward.
