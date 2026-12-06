@@ -83,6 +83,12 @@ def find_control(frame, rules):
     for rule in rules:
         if not all(matches(frame, pattern) for pattern in rule["patterns"]):
             continue
+        green_button = rule.get("greenButton")
+        if green_button:
+            point = find_green_claim(frame, green_button)
+            if point:
+                return rule, point
+            continue
         x, y = rule["tap"]
         button = rule.get("movingButton")
         if not button:
@@ -91,6 +97,35 @@ def find_control(frame, rules):
             if matches(frame, button["pattern"], row - y):
                 return rule, (x, row)
     return None
+
+
+def find_green_claim(frame, region):
+    """Find a wide green Claim control in the Free Pass reward lane."""
+    data, columns, rows = frame
+    active_rows = []
+    for y in range(region["minY"], region["maxY"] + 1):
+        hits = []
+        for x in range(region["minX"], region["maxX"] + 1):
+            offset = rows[y] + columns[x]
+            blue, green, red = data[offset : offset + 3]
+            if green > 120 and green > red * 1.25 and green > blue * 1.12:
+                hits.append(x)
+        if len(hits) >= 20 and hits[-1] - hits[0] >= 35:
+            active_rows.append((y, sum(hits) / len(hits)))
+
+    groups = []
+    for row in active_rows:
+        if not groups or row[0] - groups[-1][-1][0] > 2:
+            groups.append([row])
+        else:
+            groups[-1].append(row)
+    candidates = [group for group in groups if 14 <= group[-1][0] - group[0][0] <= 65]
+    if not candidates:
+        return None
+    first = candidates[0]
+    return round(sum(x for _, x in first) / len(first)), round(
+        (first[0][0] + first[-1][0]) / 2
+    )
 
 
 def click(w, point):
@@ -134,6 +169,7 @@ def main():
     misses = 0
     last = None
     paused = None
+    pending_claim = None
     same_screen_since = time.monotonic()
     while sum(counts.values()) < 2000:
         w = mirror(include_offscreen=args.check)
@@ -150,6 +186,12 @@ def main():
             continue
         misses = 0
         rule, point = control
+        if pending_claim and pending_claim[0] == rule["name"]:
+            previous = pending_claim[1]
+            if abs(previous[0] - point[0]) <= 10 and abs(previous[1] - point[1]) <= 12:
+                print("The same Claim button remained after the tap. Stopping without tapping it again.")
+                break
+        pending_claim = None
         if not paused and rule["name"] == last and time.monotonic() - same_screen_since > 45:
             print("The same reward screen persisted for 45 seconds. Reopen it and rerun.")
             break
@@ -165,6 +207,8 @@ def main():
             same_screen_since = time.monotonic()
         paused = None
         last = rule["name"]
+        if rule["name"] == "Free Pass lane claim":
+            pending_claim = (rule["name"], point)
         counts[last] += 1
         time.sleep(rule.get("delay", 300) / 1000)
     print("Taps by screen:", dict(counts))
