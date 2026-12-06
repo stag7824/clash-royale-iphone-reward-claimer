@@ -80,6 +80,13 @@ def matches(frame, pattern, dy=0):
 
 
 def find_control(frame, rules):
+    queue_rule = next(
+        (rule for rule in rules if rule["name"] == "Open queued Pass Royale rewards"),
+        None,
+    )
+    queue_visible = bool(
+        queue_rule and all(matches(frame, pattern) for pattern in queue_rule["patterns"])
+    )
     # When the floating queue tile covers a tier button, claim the exposed
     # green Free Pass control first.
     ordered_rules = sorted(
@@ -95,7 +102,8 @@ def find_control(frame, rules):
             continue
         green_button = rule.get("greenButton")
         if green_button:
-            point = find_green_claim(frame, green_button)
+            cover = green_button.get("coveredBy") if queue_visible else None
+            point = find_green_claim(frame, green_button, cover)
             if point:
                 return rule, point
             continue
@@ -109,7 +117,7 @@ def find_control(frame, rules):
     return None
 
 
-def find_green_claim(frame, region):
+def find_green_claim(frame, region, cover=None):
     """Find a wide green Claim control in the Free Pass reward lane."""
     data, columns, rows = frame
     active_rows = []
@@ -130,12 +138,13 @@ def find_green_claim(frame, region):
         else:
             groups[-1].append(row)
     candidates = [group for group in groups if 14 <= group[-1][0] - group[0][0] <= 65]
-    if not candidates:
-        return None
-    first = candidates[0]
-    return round(sum(x for _, x in first) / len(first)), round(
-        (first[0][0] + first[-1][0]) / 2
-    )
+    for group in candidates:
+        x = round(sum(center for _, center in group) / len(group))
+        y = round((group[0][0] + group[-1][0]) / 2)
+        if cover and cover["minX"] <= x <= cover["maxX"] and cover["minY"] <= y <= cover["maxY"]:
+            continue
+        return x, y
+    return None
 
 
 def click(w, point):
