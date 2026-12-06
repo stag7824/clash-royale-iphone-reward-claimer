@@ -261,7 +261,12 @@ def main():
         rule, point = control
         if pending_claim and pending_claim[0] == rule["name"]:
             previous = pending_claim[1]
-            if abs(previous[0] - point[0]) <= 10 and abs(previous[1] - point[1]) <= 12:
+            previous_frame = pending_claim[2]
+            if (
+                abs(previous[0] - point[0]) <= 10
+                and abs(previous[1] - point[1]) <= 12
+                and not screen_changed(previous_frame, frame)
+            ):
                 print("The same Claim button remained after the tap. Stopping without tapping it again.")
                 break
         pending_claim = None
@@ -283,7 +288,7 @@ def main():
         if rule["name"] == "Open queued Pass Royale rewards":
             queue_opened = True
         if rule["name"] == "Free Pass lane claim":
-            pending_claim = (rule["name"], point)
+            pending_claim = (rule["name"], point, frame)
         counts[last] += 1
         time.sleep(rule.get("delay", 300) / 1000)
     print("Taps by screen:", dict(counts))
