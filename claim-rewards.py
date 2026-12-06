@@ -148,6 +148,37 @@ def click(w, point):
     return None
 
 
+def scroll(w, delta):
+    """Scroll the Pass Royale lane in phone coordinates."""
+    bounds = w["kCGWindowBounds"]
+    x = bounds["X"] + phone_axis(270, WIDTH, bounds["Width"], 8, 8)
+    y = bounds["Y"] + phone_axis(720, HEIGHT, bounds["Height"], 38, 8)
+    hit = AppKit.NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber_(
+        (x, q.CGDisplayBounds(q.CGMainDisplayID()).size.height - y), 0
+    )
+    if hit != w["kCGWindowNumber"]:
+        return "Another window covers iPhone Mirroring"
+    event = q.CGEventCreateScrollWheelEvent(None, q.kCGScrollEventUnitPixel, 1, delta)
+    q.CGEventSetLocation(event, (x, y))
+    q.CGEventPost(q.kCGHIDEventTap, event)
+    time.sleep(0.45)
+    return None
+
+
+def screen_changed(before, after):
+    data_a, columns_a, rows_a = before
+    data_b, columns_b, rows_b = after
+    difference = 0
+    samples = 0
+    for y in range(180, 1100, 40):
+        for x in range(35, 510, 35):
+            a = rows_a[y] + columns_a[x]
+            b = rows_b[y] + columns_b[x]
+            difference += sum(abs(data_a[a + channel] - data_b[b + channel]) for channel in range(3))
+            samples += 3
+    return difference / samples > 7
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Identify the current screen without tapping")
@@ -170,16 +201,55 @@ def main():
     last = None
     paused = None
     pending_claim = None
+    queue_opened = False
+    scroll_direction = 600
+    scroll_stalled = 0
+    completed_scroll_directions = set()
+    scroll_attempts = 0
     same_screen_since = time.monotonic()
     while sum(counts.values()) < 2000:
         w = mirror(include_offscreen=args.check)
-        control = find_control(capture(w), rules)
+        frame = capture(w)
+        active_rules = (
+            [rule for rule in rules if rule["name"] != "Open queued Pass Royale rewards"]
+            if queue_opened
+            else rules
+        )
+        control = find_control(frame, active_rules)
         if args.check:
             print(control[0]["name"] if control else "No recognized reward on this screen.")
             return
         if not control:
             misses += 1
             if misses >= 8:
+                pass_rule = next(
+                    (rule for rule in rules if rule.get("greenButton")), None
+                )
+                if (
+                    pass_rule
+                    and all(matches(frame, pattern) for pattern in pass_rule["patterns"])
+                    and scroll_attempts < 30
+                ):
+                    if len(completed_scroll_directions) == 2:
+                        print("Scanned the Pass Royale lane in both directions.")
+                        break
+                    blocker = scroll(w, scroll_direction)
+                    if blocker:
+                        print(f"Paused. {blocker}. Uncover iPhone Mirroring to resume.")
+                        time.sleep(0.5)
+                        continue
+                    next_frame = capture(mirror())
+                    scroll_attempts += 1
+                    if screen_changed(frame, next_frame):
+                        scroll_stalled = 0
+                    else:
+                        scroll_stalled += 1
+                        if scroll_stalled >= 2:
+                            completed_scroll_directions.add(scroll_direction)
+                            scroll_direction *= -1
+                            scroll_stalled = 0
+                    misses = 0
+                    continue
                 print("Stopped on an unrecognized screen or at the end of the queue.")
                 break
             time.sleep(0.4)
@@ -207,6 +277,8 @@ def main():
             same_screen_since = time.monotonic()
         paused = None
         last = rule["name"]
+        if rule["name"] == "Open queued Pass Royale rewards":
+            queue_opened = True
         if rule["name"] == "Free Pass lane claim":
             pending_claim = (rule["name"], point)
         counts[last] += 1

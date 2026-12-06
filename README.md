@@ -28,7 +28,7 @@ If a window covers a reward, the script pauses and reports which app is at the t
 
 ## Reward handling
 
-The profile recognizes the previous-season claim list, free Pass tiers, Lucky Loop and chest reveals. It locates green Free Pass Claim buttons within the Pass Royale screen, checks the header and crown progress before tapping, and stops if the same Claim button remains after a tap. When the game offers gold for an incoming reward that exceeds the inventory cap, the script accepts the conversion. The script stops on an unfamiliar screen and reports tap counts. Multiple taps can be required to reveal one reward.
+The profile recognizes the previous-season claim list, the queued Pass Royale rewards control, free Pass tiers, Lucky Loop and chest reveals. It taps the queue control once per run, locates green Free Pass Claim buttons within the Pass Royale screen, and scans the lane in both directions when no claim is visible. It stops if the same Claim button remains after a tap. When the game offers gold for an incoming reward that exceeds the inventory cap, the script accepts the conversion. The script stops on an unfamiliar screen and reports tap counts. Multiple taps can be required to reveal one reward.
 
 The matching data lives in `reward-screens.json`. The screenshot matching and tap coordinates scale with the iPhone Mirroring window, including windows with different proportions. The current profile recognizes the queued Pass Royale rewards button shown when rewards are waiting. Game updates and UI language can change what the profile recognizes. Use `--check` to see which action a screen matches. The Python script runs independently. The JavaScript adapter is for sessions with Codex Computer Use.
 
