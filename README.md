@@ -4,7 +4,7 @@ A local macOS script that claims free Clash Royale rewards through Apple's iPhon
 
 ## Run
 
-Open Clash Royale in iPhone Mirroring and navigate to Pass Royale or a supported reward screen. Keep the mirror visible and unobstructed. The included profile uses the English game UI and a 544 × 1202 pixel mirror capture, including the Mac window toolbar.
+Open Clash Royale in iPhone Mirroring and navigate to Pass Royale or a supported reward screen. Keep the mirror visible and unobstructed. You can use any portrait window size. The claimer scales its English reward patterns and tap locations to the game area, accounting for the Mac toolbar and border.
 
 On a Mac with Python 3 and PyObjC installed, run these commands from the repository directory. The first command previews the recognized control. The second starts claiming.
 
@@ -30,7 +30,7 @@ If a window covers a reward, the script pauses and reports which app is at the t
 
 The profile recognizes the previous-season claim list, free Pass tiers, Lucky Loop and chest reveals. When the game offers gold for an incoming reward that exceeds the inventory cap, the script accepts the conversion. The script stops on an unfamiliar screen and reports tap counts. Multiple taps can be required to reveal one reward.
 
-The matching data lives in `reward-screens.json`. Game updates, window size and UI language can change what the profile recognizes. Use `--check` to see which action a screen matches. The Python script runs independently. The JavaScript adapter is for sessions with Codex Computer Use.
+The matching data lives in `reward-screens.json`. Game updates and UI language can change what the profile recognizes. Use `--check` to see which action a screen matches. The Python script runs independently. The JavaScript adapter is for sessions with Codex Computer Use.
 
 ## License
 

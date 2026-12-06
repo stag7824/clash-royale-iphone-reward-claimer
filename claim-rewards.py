@@ -5,6 +5,7 @@ import json
 import sys
 import time
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
 import AppKit
@@ -14,13 +15,36 @@ WIDTH, HEIGHT = 544, 1202
 RULES = Path(__file__).with_name("reward-screens.json")
 
 
-def windows():
-    return q.CGWindowListCopyWindowInfo(q.kCGWindowListOptionOnScreenOnly, 0)
+def phone_axis(value, reference, window_points, before, after):
+    # The reference capture is Retina (2 pixels per Mac point). The toolbar
+    # and bezel stay the same size in Mac points when the phone is enlarged.
+    return before + (value / 2 - before) * (window_points - before - after) / (
+        reference / 2 - before - after)
 
 
-def mirror():
-    for w in windows():
-        if w.get("kCGWindowOwnerName") == "iPhone Mirroring" and w.get("kCGWindowLayer") == 0:
+@lru_cache(maxsize=4)
+def sample_offsets(width, height, stride, window_width, window_height):
+    def indices(reference, pixels, points, before, after):
+        result = []
+        for i in range(reference):
+            position = phone_axis(i, reference, points, before, after)
+            result.append(min(pixels - 1, max(0, round(position * pixels / points))))
+        return result
+    columns = indices(WIDTH, width, window_width, 8, 8)
+    rows = indices(HEIGHT, height, window_height, 38, 8)
+    return [4 * x for x in columns], [stride * y for y in rows]
+
+
+def windows(include_offscreen=False):
+    option = q.kCGWindowListOptionAll if include_offscreen else q.kCGWindowListOptionOnScreenOnly
+    return q.CGWindowListCopyWindowInfo(option, 0)
+
+
+def mirror(include_offscreen=False):
+    for w in windows(include_offscreen):
+        bounds = w["kCGWindowBounds"]
+        if (w.get("kCGWindowOwnerName") == "iPhone Mirroring" and w.get("kCGWindowLayer") == 0
+                and bounds["Height"] > 1.5 * bounds["Width"] and bounds["Width"] > 16):
             return w
     sys.exit("Open iPhone Mirroring and its Clash Royale reward screen, then run again.")
 
@@ -31,22 +55,22 @@ def capture(w):
         q.kCGWindowImageBoundsIgnoreFraming | q.kCGWindowImageBestResolution)
     if not image:
         sys.exit("Allow Terminal under Privacy & Security > Screen & System Audio Recording.")
-    size = q.CGImageGetWidth(image), q.CGImageGetHeight(image)
-    if size != (WIDTH, HEIGHT):
-        sys.exit(f"Mirror capture is {size[0]} × {size[1]}. This profile uses 544 × 1202.")
     if q.CGImageGetBitsPerPixel(image) != 32 or (
             q.CGImageGetBitmapInfo(image) & q.kCGBitmapByteOrderMask) != q.kCGBitmapByteOrder32Little:
         sys.exit("Unsupported mirror pixel format.")
-    return bytes(q.CGDataProviderCopyData(q.CGImageGetDataProvider(image))), q.CGImageGetBytesPerRow(image)
+    bounds = w["kCGWindowBounds"]
+    columns, rows = sample_offsets(q.CGImageGetWidth(image), q.CGImageGetHeight(image),
+                                   q.CGImageGetBytesPerRow(image), bounds["Width"], bounds["Height"])
+    return bytes(q.CGDataProviderCopyData(q.CGImageGetDataProvider(image))), columns, rows
 
 
 def matches(frame, pattern, dy=0):
-    data, stride = frame
+    data, columns, rows = frame
     tolerance = pattern.get("tolerance", 35)
     points = pattern["points"]
     allowed_misses = int(len(points) * (1 - pattern.get("fraction", 0.88)) + 1e-8)
     for x, y, red, green, blue in points:
-        offset = (y + dy) * stride + 4 * x
+        offset = rows[y + dy] + columns[x]
         if (abs(data[offset] - blue) > tolerance or abs(data[offset + 1] - green) > tolerance
                 or abs(data[offset + 2] - red) > tolerance):
             allowed_misses -= 1
@@ -70,9 +94,12 @@ def find_control(frame, rules):
 
 
 def click(w, point):
+    current = mirror()
     bounds = w["kCGWindowBounds"]
-    x = bounds["X"] + point[0] * bounds["Width"] / WIDTH
-    y = bounds["Y"] + point[1] * bounds["Height"] / HEIGHT
+    if current["kCGWindowNumber"] != w["kCGWindowNumber"] or current["kCGWindowBounds"] != bounds:
+        return "Mirror window moved or resized"
+    x = bounds["X"] + phone_axis(point[0], WIDTH, bounds["Width"], 8, 8)
+    y = bounds["Y"] + phone_axis(point[1], HEIGHT, bounds["Height"], 38, 8)
     # AppKit screen coordinates start at the bottom of the primary display.
     screen_height = q.CGDisplayBounds(q.CGMainDisplayID()).size.height
     hit = AppKit.NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber_((x, screen_height - y), 0)
@@ -91,7 +118,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="Identify the current screen without tapping")
     args = parser.parse_args()
     rules = json.loads(RULES.read_text())
-    w = mirror()
+    w = mirror(include_offscreen=True)
     if not q.CGPreflightScreenCaptureAccess():
         q.CGRequestScreenCaptureAccess()
         sys.exit("Allow Screen & System Audio Recording for Terminal, reopen Terminal, and rerun.")
@@ -109,7 +136,7 @@ def main():
     paused = None
     same_screen_since = time.monotonic()
     while sum(counts.values()) < 2000:
-        w = mirror()
+        w = mirror(include_offscreen=args.check)
         control = find_control(capture(w), rules)
         if args.check:
             print(control[0]["name"] if control else "No recognized reward on this screen.")
