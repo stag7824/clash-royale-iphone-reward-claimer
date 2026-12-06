@@ -283,8 +283,17 @@ def main():
                 and abs(previous[1] - point[1]) <= 12
                 and not screen_changed(previous_frame, frame)
             ):
-                print("The same Claim button remained after the tap. Stopping without tapping it again.")
-                break
+                time.sleep(1.0)
+                settled = capture(mirror())
+                if not screen_changed(previous_frame, settled):
+                    print(
+                        "The same Claim button remained after the tap. "
+                        "Stopping without tapping it again."
+                    )
+                    break
+                pending_claim = None
+                misses = 0
+                continue
         pending_claim = None
         if not paused and rule["name"] == last and time.monotonic() - same_screen_since > 45:
             print("The same reward screen persisted for 45 seconds. Reopen it and rerun.")
