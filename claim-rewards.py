@@ -80,7 +80,10 @@ def matches(frame, pattern, dy=0):
 
 
 def find_control(frame, rules):
-    for rule in rules:
+    # When the floating queue tile covers a tier button, claim the exposed
+    # green Free Pass control first.
+    ordered_rules = sorted(rules, key=lambda rule: not bool(rule.get("greenButton")))
+    for rule in ordered_rules:
         if not all(matches(frame, pattern) for pattern in rule["patterns"]):
             continue
         green_button = rule.get("greenButton")
